@@ -601,17 +601,18 @@ function updateBots(dt,t,gl){
 }
 
 /* ---------- 오디오 ---------- */
-let ac,chaseG,chaseO,chaseAudio=null,useFile=false,wasChasing=false;
+let ac,chaseG,chaseO,droneG,chaseAudio=null,useFile=false,wasChasing=false,cv=0;
 function initAudio(){
-  /* 같은 폴더에 chase.mp3가 있으면 추격 BGM으로 사용 (없으면 아래 합성음) */
+  /* 같은 폴더에 37_-_My_Heaven.mp3가 있으면 발각(추격) BGM으로 사용 (없으면 아래 합성음) */
   try{
-    chaseAudio=new Audio('chase.mp3'); chaseAudio.loop=true; chaseAudio.volume=0;
-    chaseAudio.addEventListener('canplaythrough',()=>{useFile=true;},{once:true});
-    chaseAudio.play().catch(()=>{});
+    chaseAudio=new Audio('37_-_My_Heaven.mp3'); chaseAudio.loop=true; chaseAudio.volume=0;
+    ['canplay','loadeddata','canplaythrough'].forEach(ev=>chaseAudio.addEventListener(ev,()=>{useFile=true;},{once:true}));
+    chaseAudio.addEventListener('error',()=>{useFile=false;});
+    chaseAudio.play().then(()=>{if(!wasChasing)chaseAudio.pause();}).catch(()=>{}); /* 재생 권한 확보 + 로딩만 하고 대기 */
   }catch(e){}
   try{
     ac=new (window.AudioContext||window.webkitAudioContext)();
-    const o=ac.createOscillator(); o.frequency.value=46; const g=ac.createGain(); g.gain.value=0.06; o.connect(g); g.connect(ac.destination); o.start();
+    const o=ac.createOscillator(); o.frequency.value=46; const g=ac.createGain(); g.gain.value=0.06; droneG=g; o.connect(g); g.connect(ac.destination); o.start();
     chaseO=ac.createOscillator(); chaseO.type='sawtooth'; chaseO.frequency.value=380;
     chaseG=ac.createGain(); chaseG.gain.value=0;
     const l=ac.createOscillator(); l.frequency.value=7.5; const lg=ac.createGain(); lg.gain.value=170; l.connect(lg); lg.connect(chaseO.frequency);
@@ -1147,14 +1148,17 @@ function loop(){
     saltUpdate(dt);
     const chasing=chasingAny;
     vig.style.opacity=chasing?Math.min(1,0.25+(20-Math.min(chaseD,20))/25):0;
+    if(droneG)droneG.gain.setTargetAtTime(useFile?0:0.06,ac.currentTime,0.3); /* chase.mp3가 있으면 기본 합성 진동음도 끈다 */
     if(chaseG){
       chaseG.gain.setTargetAtTime(chasing&&!useFile?0.07:0,ac.currentTime,0.15);
       chaseO.frequency.setTargetAtTime(300+Math.max(0,40-nearD)*8,ac.currentTime,0.2);
     }
     if(useFile&&chaseAudio){
-      if(chasing&&!wasChasing)chaseAudio.currentTime=0;
+      if(chasing&&!wasChasing){try{chaseAudio.currentTime=0;}catch(e){} chaseAudio.play().catch(()=>{});} /* 들키는 순간 처음부터 재생 */
       const tv=chasing?0.9:0;
-      chaseAudio.volume=Math.max(0,Math.min(1,chaseAudio.volume+(tv-chaseAudio.volume)*Math.min(1,dt*(chasing?6:2))));
+      cv=Math.max(0,Math.min(1,cv+(tv-cv)*Math.min(1,dt*(chasing?6:2))));
+      chaseAudio.volume=cv;
+      if(!chasing&&cv<0.02&&!chaseAudio.paused)chaseAudio.pause(); /* 안 들키는 동안은 멈춤 (모바일은 volume 조절이 안 되므로) */
     }
     wasChasing=chasing;
     if(hintT>0){hintT-=dt;if(hintT<=0)hint.textContent='';}
